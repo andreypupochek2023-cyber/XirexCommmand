@@ -2,7 +2,8 @@ name: Build XirexCommands
 
 on:
   push:
-    branches: [main]
+    branches:
+      - main
   workflow_dispatch:
 
 jobs:
@@ -18,27 +19,54 @@ jobs:
         with:
           distribution: temurin
           java-version: '25'
-          cache: maven
 
       - name: Extract ZIP
         run: |
           mkdir extracted
           ZIP=$(find . -maxdepth 1 -name '*.zip' | head -n 1)
-          test -n "$ZIP"
+          if [ -z "$ZIP" ]; then
+            echo "ERROR: ZIP archive not found!"
+            exit 1
+          fi
+          echo "Extracting $ZIP"
           unzip -q "$ZIP" -d extracted
+
+      - name: Find Maven project
+        id: project
+        run: |
+          POM=$(find extracted -name pom.xml | head -n 1)
+
+          if [ -z "$POM" ]; then
+            echo "ERROR: pom.xml not found inside ZIP!"
+            echo "ZIP contents:"
+            find extracted -maxdepth 5 -type f
+            exit 1
+          fi
+
+          PROJECT_DIR=$(dirname "$POM")
+          echo "dir=$PROJECT_DIR" >> "$GITHUB_OUTPUT"
+          echo "Found Maven project: $PROJECT_DIR"
 
       - name: Build with Maven
         id: build
+        working-directory: ${{ steps.project.outputs.dir }}
         run: |
-          POM=$(find extracted -name pom.xml | head -n 1)
-          test -n "$POM"
-          cd "$(dirname "$POM")"
-          mvn --batch-mode clean package
-          JAR=$(find target -maxdepth 1 -name '*.jar' | head -n 1)
+          mvn --batch-mode --no-transfer-progress clean package
+
+          JAR=$(find target -maxdepth 1 -name '*.jar' ! -name '*-sources.jar' ! -name '*-javadoc.jar' | head -n 1)
+
+          if [ -z "$JAR" ]; then
+            echo "ERROR: JAR file was not created!"
+            exit 1
+          fi
+
           echo "jar=$PWD/$JAR" >> "$GITHUB_OUTPUT"
+          echo "Build successful: $JAR"
 
       - name: Upload JAR
         uses: actions/upload-artifact@v4
         with:
           name: XirexCommands
           path: ${{ steps.build.outputs.jar }}
+          if-no-files-found: error
+          retention-days: 14
