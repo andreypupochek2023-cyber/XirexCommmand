@@ -1,0 +1,44 @@
+name: Build XirexCommands
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Java 25
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+          cache: maven
+
+      - name: Extract ZIP
+        run: |
+          mkdir extracted
+          ZIP=$(find . -maxdepth 1 -name '*.zip' | head -n 1)
+          test -n "$ZIP"
+          unzip -q "$ZIP" -d extracted
+
+      - name: Build with Maven
+        id: build
+        run: |
+          POM=$(find extracted -name pom.xml | head -n 1)
+          test -n "$POM"
+          cd "$(dirname "$POM")"
+          mvn --batch-mode clean package
+          JAR=$(find target -maxdepth 1 -name '*.jar' | head -n 1)
+          echo "jar=$PWD/$JAR" >> "$GITHUB_OUTPUT"
+
+      - name: Upload JAR
+        uses: actions/upload-artifact@v4
+        with:
+          name: XirexCommands
+          path: ${{ steps.build.outputs.jar }}
